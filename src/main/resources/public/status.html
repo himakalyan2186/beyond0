@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My luggage · Beyond0</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <h1>My luggage</h1>
+  <div id="offline" class="banner">Cannot reach the bus hub. Check that you are on the bus WiFi.</div>
+  <div id="bags"></div>
+  <p class="muted">To add another bag, scan its QR code.</p>
+</main>
+<script>
+  const LABELS = {
+    ACTIVE: ['Safe', 'ok', 'Your bag is in the luggage compartment.'],
+    CHECKOUT_REQUESTED: ['Checkout requested', 'info', 'Waiting for the conductor to approve.'],
+    CHECKOUT_APPROVED: ['Approved', 'info', 'You can collect your bag now.'],
+    CHECKED_OUT: ['Collected', 'idle', 'Bag handed over. Thank you for travelling with us.'],
+    MISSING_ALERT: ['Not detected', 'bad', 'This bag is not detected in the compartment. The driver has been alerted.'],
+    TAMPERED: ['Tamper alert', 'bad', 'This bag may have been opened. The driver has been alerted.']
+  };
+
+  function readInfo() {
+    const m = document.cookie.split('; ').find(c => c.startsWith('b0_info='));
+    if (!m) return null;
+    try { return JSON.parse(decodeURIComponent(m.slice('b0_info='.length))); } catch { return null; }
+  }
+  function clearInfo() { document.cookie = 'b0_info=; Max-Age=0; Path=/'; }
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  function render(bags) {
+    const box = document.getElementById('bags');
+    box.replaceChildren();
+    for (const b of bags) {
+      const [label, tone, text] = LABELS[b.status] || [b.status, 'idle', ''];
+      const card = el('div', 'card');
+      const head = el('div', 'row');
+      head.append(el('strong', null, 'Seat ' + b.seatNo), el('span', 'badge ' + tone, label));
+      card.append(head, el('p', 'muted', 'Bag ' + b.tagId), el('p', null, text));
+
+      if (b.status === 'ACTIVE') {
+        const btn = el('button', null, 'Request checkout');
+        btn.onclick = () => act('/api/checkout', b.tagId);
+        card.append(btn);
+      } else if (b.status === 'CHECKOUT_REQUESTED' || b.status === 'CHECKOUT_APPROVED') {
+        const btn = el('button', 'secondary', 'Cancel checkout');
+        btn.onclick = () => act('/api/checkout/cancel', b.tagId);
+        card.append(btn);
+      }
+      box.append(card);
+    }
+  }
+
+  function sessionEnded(code) {
+    clearInfo();
+    location.replace('/notice.html?type=' + (code === 410 ? 'ended' : 'nosession'));
+  }
+
+  async function call(path, method, body) {
+    try {
+      const res = await fetch(path, {
+        method,
+        headers: body ? { 'Content-Type': 'application/json' } : undefined,
+        body: body ? JSON.stringify(body) : undefined
+      });
+      document.getElementById('offline').style.display = 'none';
+      if (res.status === 401 || res.status === 410) { sessionEnded(res.status); return null; }
+      if (!res.ok) return await refresh();
+      return await res.json();
+    } catch (e) {
+      document.getElementById('offline').style.display = 'block';
+      return null;
+    }
+  }
+
+  async function refresh() {
+    const data = await call('/api/status', 'GET');
+    if (data) render(data.bags);
+    return data;
+  }
+
+  async function act(path, tagId) {
+    const data = await call(path, 'POST', { tagId });
+    if (data && data.bags) render(data.bags);
+  }
+
+  // Show what the cookie already knows instantly, then update from the hub
+  const cached = readInfo();
+  if (cached && cached.bags) {
+    render(cached.bags.map(b => ({ tagId: b.tag, seatNo: b.seat, status: b.status })));
+  }
+  refresh();
+  setInterval(refresh, 3000);
+</script>
+</body>
+</html>

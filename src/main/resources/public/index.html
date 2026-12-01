@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Beyond0</title>
+  <style>
+    body { font-family: sans-serif; text-align: center; margin-top: 3rem; }
+    #status { margin-top: 1rem; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>Beyond0 Luggage Portal</h1>
+  <p>Hub connection test</p>
+  <div id="status">Checking...</div>
+
+  <script>
+    fetch('/api/ping')
+      .then(r => r.json())
+      .then(d => document.getElementById('status').textContent = 'Hub is ' + d.status)
+      .catch(() => document.getElementById('status').textContent = 'Cannot reach hub');
+  </script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Link your bag · Beyond0</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <h1>Link your bag</h1>
+  <div class="card">
+    <p class="muted">Bag <strong id="tag"></strong></p>
+    <label for="seat">Your seat number</label>
+    <input id="seat" maxlength="5" autocomplete="off" autocapitalize="characters" placeholder="e.g. 12A">
+    <button id="go">Link this bag to my phone</button>
+    <p id="msg" class="msg" role="alert"></p>
+  </div>
+</main>
+<script>
+  const tag = new URLSearchParams(location.search).get('tag');
+  const seat = document.getElementById('seat');
+  const msg = document.getElementById('msg');
+  const go = document.getElementById('go');
+  document.getElementById('tag').textContent = tag || '(unknown)';
+
+  const ERR = {
+    invalid_seat: 'Enter a valid seat number (letters and digits, up to 5 characters).',
+    already_claimed: 'This bag is already linked to another phone. Please ask the conductor.',
+    no_active_journey: 'No journey is running right now. Please ask the conductor.',
+    unknown_tag: 'This QR code is not recognised.',
+    too_many_bags: 'This phone is already linked to the maximum number of bags.'
+  };
+
+  go.onclick = async () => {
+    msg.textContent = '';
+    if (!tag) { msg.textContent = ERR.unknown_tag; return; }
+    go.disabled = true;
+    try {
+      const res = await fetch('/api/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tagId: tag, seatNo: seat.value })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) { location.href = '/status.html'; return; }
+      msg.textContent = ERR[data.error] || 'Something went wrong. Please try again.';
+    } catch (e) {
+      msg.textContent = 'Cannot reach the bus hub. Check that you are on the bus WiFi.';
+    }
+    go.disabled = false;
+  };
+</script>
+</body>
+</html>
