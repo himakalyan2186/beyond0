@@ -52,6 +52,7 @@ public class PassengerService {
         Optional<Bag> found = tagId == null ? Optional.empty() : bags.find(tagId);
         if (found.isEmpty()) return Landing.UNKNOWN;
         Bag bag = found.get();
+        if (isStale(bag)) return Landing.REGISTER;
 
         if (token != null && !token.isBlank() && bag.journeyId() != null) {
             for (DeviceInfo d : devices.findByTokenHash(Tokens.hash(token))) {
@@ -70,6 +71,7 @@ public class PassengerService {
 
         Journey journey = journeys.findActiveForBus(busId)
                 .orElseThrow(() -> new PortalException(409, "no_active_journey"));
+                        bags.find(tagId).filter(this::isStale).ifPresent(b -> bags.release(tagId));
         long now = clock.getAsLong();
 
         String token = null;
@@ -154,5 +156,12 @@ public class PassengerService {
         String s = raw.trim().toUpperCase(Locale.ROOT);
         if (!s.matches("[A-Z0-9]{1,5}")) throw new PortalException(400, "invalid_seat");
         return s;
+    }
+        /** True if the bag is still linked to a journey that is no longer running. */
+    private boolean isStale(Bag bag) {
+        if (bag.journeyId() == null) return false;
+        return journeys.find(bag.journeyId())
+                .map(j -> !"ACTIVE".equals(j.status()))
+                .orElse(true);
     }
 }

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hardware simulator · Beyond0</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <h1>Hardware simulator</h1>
+  <p class="muted">Pretends to be the RFID reader and the tamper loops. Open it as
+    <strong>http://localhost:8080/dev/simulator.html</strong> on the machine running the hub.</p>
+
+  <div class="card">
+    <label><input type="checkbox" id="auto" checked style="width:auto"> Reader scans every 2 seconds</label>
+    <p id="state" class="muted"></p>
+  </div>
+
+  <div id="bags"></div>
+</main>
+<script>
+  const present = {};          // tagId -> true while the bag is "inside the compartment"
+  let bags = [];
+  const TONE = { ACTIVE: 'ok', CHECKOUT_REQUESTED: 'info', CHECKOUT_APPROVED: 'info',
+                 CHECKED_OUT: 'idle', MISSING_ALERT: 'bad', TAMPERED: 'bad' };
+  const JSON_HEADERS = { 'Content-Type': 'application/json' };
+  const stateEl = document.getElementById('state');
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  function render() {
+    const box = document.getElementById('bags');
+    box.replaceChildren();
+    if (bags.length === 0) box.append(el('p', 'muted', 'No registered bags yet. Link a bag from a phone first.'));
+    for (const b of bags) {
+      const card = el('div', 'card');
+      const head = el('div', 'row');
+      head.append(el('strong', null, b.tagId), el('span', 'badge ' + (TONE[b.status] || 'idle'), b.status));
+      card.append(head, el('p', 'muted', 'Seat ' + b.seatNo + (b.tampered ? ' · loop broken' : '')));
+
+      const label = el('label');
+      const box2 = document.createElement('input');
+      box2.type = 'checkbox';
+      box2.style.width = 'auto';
+      box2.checked = !!present[b.tagId];
+      box2.onchange = () => { present[b.tagId] = box2.checked; };
+      label.append(box2, document.createTextNode(' In compartment'));
+
+      const cut = el('button', 'secondary', 'Cut tamper loop');
+      cut.onclick = () => cutLoop(b.tagId);
+      card.append(label, cut);
+      box.append(card);
+    }
+  }
+
+  async function loadBags() {
+    try {
+      const res = await fetch('/internal/bags');
+      if (res.status === 403) { stateEl.textContent = 'Blocked: open this page via http://localhost:8080'; return; }
+      const all = await res.json();
+      bags = all.filter(b => b.status !== 'UNREGISTERED');
+      for (const b of bags) if (!(b.tagId in present)) present[b.tagId] = true;
+      stateEl.textContent = 'Connected to hub';
+      render();
+    } catch (e) {
+      stateEl.textContent = 'Cannot reach the hub';
+    }
+  }
+
+  async function sendScan() {
+    const tags = bags.filter(b => present[b.tagId]).map(b => b.tagId);
+    await fetch('/internal/rfid-scan', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ tags }) });
+  }
+
+  async function cutLoop(tagId) {
+    await fetch('/internal/tamper', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ tagId }) });
+    loadBags();
+  }
+
+  setInterval(async () => {
+    try { if (document.getElementById('auto').checked) await sendScan(); } catch (e) {}
+    loadBags();
+  }, 2000);
+  loadBags();
+</script>
+</body>
+</html>

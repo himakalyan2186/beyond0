@@ -144,4 +144,30 @@ public class BagRepository {
                 BagStatus.valueOf(rs.getString("status")),
                 rs.getInt("tampered") == 1, lastSeen, registeredAt);
     }
+        public List<Bag> listAll() {
+        String sql = "SELECT * FROM bags ORDER BY tag_id";
+        List<Bag> out = new ArrayList<>();
+        try (Connection c = db.connect(); PreparedStatement ps = c.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) out.add(map(rs));
+            return out;
+        } catch (SQLException e) {
+            throw new DbException("listAll failed", e);
+        }
+    }
+
+    /** Frees one tag (lost phone, wrong seat): it can be claimed again. */
+    public void release(String tagId) {
+        String sql = """
+            UPDATE bags
+               SET journey_id = NULL, seat_no = NULL, status = 'UNREGISTERED',
+                   tampered = 0, last_seen = NULL, registered_at = NULL
+             WHERE tag_id = ?""";
+        try (Connection c = db.connect(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, tagId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new DbException("release bag failed", e);
+        }
+    }
 }

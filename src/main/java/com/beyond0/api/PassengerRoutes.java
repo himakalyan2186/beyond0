@@ -37,8 +37,8 @@ public class PassengerRoutes {
         app.post("/api/checkout/cancel", ctx -> command(ctx, false));
 
         app.exception(PortalException.class, (e, ctx) -> {
-            // Token unknown or journey over: wipe the cookies, including the HttpOnly one
-            if (e.status() == 401 || e.status() == 410) Cookies.clearAll(ctx);
+            // Passenger session invalid or journey over: wipe passenger cookies (including the HttpOnly one)
+            if ("no_session".equals(e.code()) || "journey_completed".equals(e.code())) Cookies.clearAll(ctx);
             ctx.status(e.status()).json(Map.of("error", e.code()));
         });
     }

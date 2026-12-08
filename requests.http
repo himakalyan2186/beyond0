@@ -1,0 +1,49 @@
+@host = http://localhost:8080
+
+### 1. Staff login (sets the b0_staff cookie). Default PIN is 1234
+POST {{host}}/api/staff/login
+Content-Type: application/json
+
+{ "pin": "1234" }
+
+### 2. Dashboard
+GET {{host}}/api/staff/dashboard
+
+### 3. Start a journey (expected 10 hours)
+POST {{host}}/api/staff/journey/start
+Content-Type: application/json
+
+{ "route": "Amaravati-Hyderabad", "expectedMinutes": 600 }
+
+### 4. Approve a checkout request
+POST {{host}}/api/staff/checkout/approve
+Content-Type: application/json
+
+{ "tagId": "TAG001" }
+
+### 5. Start reload mode (5 minutes)
+POST {{host}}/api/staff/reload/start
+Content-Type: application/json
+
+{ "minutes": 5 }
+
+### 6. Stop reload mode
+POST {{host}}/api/staff/reload/stop
+
+### 7. Reset a tamper alert
+POST {{host}}/api/staff/tamper/reset
+Content-Type: application/json
+
+{ "tagId": "TAG001" }
+
+### 8. Release a bag (lost phone / wrong seat)
+POST {{host}}/api/staff/bag/release
+Content-Type: application/json
+
+{ "tagId": "TAG001" }
+
+### 9. End the journey (clears passengers' cookies)
+POST {{host}}/api/staff/journey/end
+
+### 10. Logout
+POST {{host}}/api/staff/logout

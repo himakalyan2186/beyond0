@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 final class Cookies {
     static final String TOKEN = "b0_token";   // HttpOnly: JS cannot read it
     static final String INFO = "b0_info";     // readable by the page: seat, tag, cached status
+    static final String STAFF = "b0_staff";   // HttpOnly staff session
 
     private Cookies() {}
 

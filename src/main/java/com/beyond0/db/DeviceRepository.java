@@ -63,4 +63,14 @@ public class DeviceRepository {
             throw new DbException("find devices failed", e);
         }
     }
+        /** Removes every phone link for one bag (used when staff release it). */
+    public void deleteByTag(String tagId) {
+        String sql = "DELETE FROM devices WHERE tag_id = ?";
+        try (Connection c = db.connect(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, tagId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new DbException("delete devices by tag failed", e);
+        }
+    }
 }
