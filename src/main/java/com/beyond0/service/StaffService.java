@@ -11,7 +11,7 @@ public class StaffService {
     public static final int MAX_RELOAD_MINUTES = 30;
 
     public record Dashboard(Journey journey, boolean reloadActive, Long reloadUntil,
-                            int alertCount, List<Bag> bags, List<EventRecord> events) {}
+                            int alertCount, List<Bag> bags, List<EventRecord> events, long serverTime) {}
 
     private final JourneyRepository journeys;
     private final BagRepository bags;
@@ -109,7 +109,8 @@ public class StaffService {
         int alerts = (int) list.stream()
                 .filter(b -> b.status() == BagStatus.MISSING_ALERT || b.status() == BagStatus.TAMPERED)
                 .count();
-        return new Dashboard(j.orElse(null), until.isPresent(), until.orElse(null), alerts, list, events.recent(30));
+                return new Dashboard(j.orElse(null), until.isPresent(), until.orElse(null), alerts, list,
+                events.recent(30), now);
     }
 
     private Journey activeOrThrow() {

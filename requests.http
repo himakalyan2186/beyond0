@@ -19,7 +19,7 @@ Content-Type: application/json
 POST {{host}}/api/staff/checkout/approve
 Content-Type: application/json
 
-{ "tagId": "TAG001" }
+{ "tagId": "TAG002" }
 
 ### 5. Start reload mode (5 minutes)
 POST {{host}}/api/staff/reload/start
@@ -34,13 +34,13 @@ POST {{host}}/api/staff/reload/stop
 POST {{host}}/api/staff/tamper/reset
 Content-Type: application/json
 
-{ "tagId": "TAG001" }
+{ "tagId": "TAG002" }
 
 ### 8. Release a bag (lost phone / wrong seat)
 POST {{host}}/api/staff/bag/release
 Content-Type: application/json
 
-{ "tagId": "TAG001" }
+{ "tagId": "TAG002" }
 
 ### 9. End the journey (clears passengers' cookies)
 POST {{host}}/api/staff/journey/end

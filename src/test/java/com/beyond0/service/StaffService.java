@@ -125,4 +125,8 @@ class StaffServiceTest {
         assertEquals(BagStatus.ACTIVE, status("TAG1"));
         assertEquals(0, staff.dashboard().alertCount());
     }
+        @Test
+    void dashboardCarriesTheHubClock() {
+        assertEquals(now, staff.dashboard().serverTime());
+    }
 }

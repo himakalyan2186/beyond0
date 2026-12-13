@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Beyond0 staff</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    main.wide { max-width: 960px; }
+    header.top { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: 1rem; }
+    header.top h1 { margin: 0; }
+    .hidden { display: none !important; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; }
+    .grid .card { margin-bottom: 0; }
+    h2 { font-size: 1.05rem; margin: 1.2rem 0 .6rem; }
+    .card.alert { border-color: var(--bad); box-shadow: 0 0 0 2px var(--bad) inset; }
+    button.small { width: auto; margin-top: .6rem; padding: .5rem .9rem; font-size: .9rem; }
+    button.danger { background: var(--bad); color: #fff; }
+    .actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+    .banner.show { display: block; }
+    .banner.warn { background: #b45309; }
+    table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+    td { padding: .35rem .4rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    .toast { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); background: var(--btn);
+             color: var(--btn-text); padding: .7rem 1rem; border-radius: 10px; display: none; max-width: 90%; z-index: 5; }
+    .fields { display: flex; gap: .8rem; flex-wrap: wrap; }
+    .fields > div { flex: 1 1 180px; }
+  </style>
+</head>
+<body>
+<main class="wide">
+  <header class="top">
+    <h1>Beyond0 · Staff</h1>
+    <div class="actions">
+      <button id="soundBtn" class="secondary small hidden">Sound: on</button>
+      <button id="logoutBtn" class="secondary small hidden">Log out</button>
+    </div>
+  </header>
+
+  <div id="offline" class="banner">Cannot reach the hub. Check that you are on the bus WiFi.</div>
+
+  <!-- Login -->
+  <section id="login" class="card hidden" style="max-width:420px">
+    <label for="pin">Staff PIN</label>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="off">
+    <button id="loginBtn">Log in</button>
+  </section>
+
+  <!-- Dashboard -->
+  <div id="app" class="hidden">
+    <div id="clockwarn" class="banner warn"></div>
+    <div id="alerts" class="banner"></div>
+
+    <section class="card">
+      <div id="startBox" class="hidden">
+        <h2 style="margin-top:0">Start a journey</h2>
+        <div class="fields">
+          <div><label for="route">Route</label><input id="route" maxlength="80" placeholder="e.g. Amaravati - Hyderabad"></div>
+          <div><label for="mins">Expected duration (minutes)</label><input id="mins" type="number" min="1" max="3000" value="600"></div>
+        </div>
+        <button id="startBtn">Start journey</button>
+      </div>
+      <div id="runBox" class="hidden">
+        <div class="row"><strong id="jTitle"></strong><span class="badge ok">Running</span></div>
+        <p id="jInfo" class="muted"></p>
+        <button id="endBtn" class="danger small">End journey</button>
+      </div>
+    </section>
+
+    <div id="runArea" class="hidden">
+      <section class="card">
+        <div class="row"><strong>Reload mode</strong><span id="reloadBadge" class="badge idle">Off</span></div>
+        <p id="reloadInfo" class="muted"></p>
+        <div id="reloadOff" class="actions">
+          <button class="small" data-min="5">Start 5 min</button>
+          <button class="small" data-min="10">Start 10 min</button>
+          <button class="small" data-min="15">Start 15 min</button>
+        </div>
+        <div id="reloadOn" class="actions hidden">
+          <button id="reloadStop" class="secondary small">Stop reload now</button>
+        </div>
+      </section>
+
+      <h2>Bags</h2>
+      <div id="bags" class="grid"></div>
+    </div>
+
+    <h2>Recent events</h2>
+    <div class="card"><table><tbody id="events"></tbody></table></div>
+  </div>
+</main>
+<div id="toast" class="toast"></div>
+
+<script>
+  const ERR = {
+    wrong_pin: 'Wrong PIN.',
+    too_many_attempts: 'Too many wrong PINs. Wait a minute and try again.',
+    journey_already_active: 'A journey is already running.',
+    no_active_journey: 'No journey is running.',
+    invalid_state: "That action does not fit the bag's current state.",
+    invalid_duration: 'Enter a duration between 1 and 3000 minutes.',
+    invalid_route: 'Route name is too long (max 80 characters).',
+    invalid_minutes: 'Reload time must be 1 to 30 minutes.',
+    unknown_tag: 'Unknown bag.',
+    bag_not_on_journey: 'That bag is not on the current journey.'
+  };
+  const LABELS = {
+    ACTIVE: ['Safe', 'ok'], CHECKOUT_REQUESTED: ['Checkout requested', 'info'],
+    CHECKOUT_APPROVED: ['Approved', 'info'], CHECKED_OUT: ['Collected', 'idle'],
+    MISSING_ALERT: ['MISSING', 'bad'], TAMPERED: ['TAMPERED', 'bad']
+  };
+
+  const $ = id => document.getElementById(id);
+  let loggedIn = false;
+  let lastAlerts = null;
+  let soundOn = true;
+  let audioCtx = null;
+  let toastTimer = null;
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  const fmtTime = ms => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const fmtDateTime = ms => new Date(ms).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  function ago(sec) {
+    if (sec < 60) return sec + 's ago';
+    if (sec < 3600) return Math.floor(sec / 60) + 'm ago';
+    return Math.floor(sec / 3600) + 'h ago';
+  }
+
+  function toast(msg) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.style.display = 'block';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.style.display = 'none'; }, 4000);
+  }
+
+  // Browsers only allow sound after the person has interacted with the page
+  document.addEventListener('click', () => {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      audioCtx.resume();
+    } catch (e) {}
+  });
+  function beep() {
+    if (!soundOn || !audioCtx) return;
+    for (const [delay, freq] of [[0, 880], [0.25, 660]]) {
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.frequency.value = freq;
+      g.gain.value = 0.15;
+      o.connect(g);
+      g.connect(audioCtx.destination);
+      o.start(audioCtx.currentTime + delay);
+      o.stop(audioCtx.currentTime + delay + 0.2);
+    }
+  }
+
+  async function api(path, method = 'GET', body) {
+    let res;
+    try {
+      res = await fetch(path, {
+        method,
+        headers: body ? { 'Content-Type': 'application/json' } : undefined,
+        body: body ? JSON.stringify(body) : undefined
+      });
+    } catch (e) {
+      $('offline').classList.add('show');
+      return null;
+    }
+    $('offline').classList.remove('show');
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && data.error === 'staff_login_required') { showLogin(); return null; }
+    if (!res.ok) { toast(ERR[data.error] || 'Something went wrong (' + res.status + ')'); return null; }
+    return data;
+  }
+
+  function showLogin() {
+    loggedIn = false;
+    $('login').classList.remove('hidden');
+    $('app').classList.add('hidden');
+    $('logoutBtn').classList.add('hidden');
+    $('soundBtn').classList.add('hidden');
+    document.title = 'Beyond0 staff';
+  }
+
+  // ---------- rendering ----------
+  function render(d) {
+    loggedIn = true;
+    $('login').classList.add('hidden');
+    $('app').classList.remove('hidden');
+    $('logoutBtn').classList.remove('hidden');
+    $('soundBtn').classList.remove('hidden');
+
+    const drift = Math.abs(d.serverTime - Date.now());
+    const cw = $('clockwarn');
+    if (drift > 120000) {
+      cw.textContent = 'The hub clock differs from this device by about ' + Math.round(drift / 60000) +
+        ' minutes. Check the hub clock (RTC): timers and cookie expiry depend on it.';
+      cw.classList.add('show');
+    } else {
+      cw.classList.remove('show');
+    }
+
+    renderAlerts(d);
+    renderJourney(d);
+    renderReload(d);
+    renderBags(d);
+    renderEvents(d);
+  }
+
+  function renderAlerts(d) {
+    const bad = d.bags.filter(b => b.status === 'MISSING_ALERT' || b.status === 'TAMPERED');
+    const box = $('alerts');
+    if (bad.length) {
+      box.textContent = 'ALERT: ' + bad.map(b =>
+        b.tagId + ' (seat ' + b.seatNo + ') ' + (b.status === 'TAMPERED' ? 'tampered' : 'missing')).join(' · ');
+      box.classList.add('show');
+    } else {
+      box.classList.remove('show');
+    }
+    if (lastAlerts !== null && d.alertCount > lastAlerts) beep();
+    lastAlerts = d.alertCount;
+    document.title = (d.alertCount > 0 ? '(' + d.alertCount + ') ALERT · ' : '') + 'Beyond0 staff';
+  }
+
+  function renderJourney(d) {
+    const j = d.journey;
+    $('startBox').classList.toggle('hidden', !!j);
+    $('runBox').classList.toggle('hidden', !j);
+    $('runArea').classList.toggle('hidden', !j);
+    if (!j) return;
+    $('jTitle').textContent = 'Journey #' + j.id + (j.route ? ' · ' + j.route : '');
+    $('jInfo').textContent = 'Started ' + fmtTime(j.startTime) +
+      (j.endTime ? ' · scheduled end ' + fmtDateTime(j.endTime) : '') +
+      ' · ' + d.bags.length + ' bag(s) linked';
+  }
+
+  function renderReload(d) {
+    const on = d.reloadActive;
+    $('reloadOff').classList.toggle('hidden', on);
+    $('reloadOn').classList.toggle('hidden', !on);
+    const badge = $('reloadBadge');
+    badge.textContent = on ? 'ON' : 'Off';
+    badge.className = 'badge ' + (on ? 'info' : 'idle');
+    if (on) {
+      const left = Math.max(0, Math.round((d.reloadUntil - d.serverTime) / 1000));
+      const mm = Math.floor(left / 60), ss = String(left % 60).padStart(2, '0');
+      $('reloadInfo').textContent = 'Bags can be moved without alerts. Ends at ' + fmtTime(d.reloadUntil) +
+        ' (' + mm + ':' + ss + ' left). Bags still missing then raise an alert.';
+    } else {
+      $('reloadInfo').textContent = 'Lets you rearrange bags at a stop without alerts. ' +
+        'Bags still missing when it ends raise an alert.';
+    }
+  }
+
+  function renderBags(d) {
+    const box = $('bags');
+    box.replaceChildren();
+    if (d.bags.length === 0) {
+      box.append(el('p', 'muted', 'No bags linked yet. Passengers link a bag by scanning its QR code.'));
+      return;
+    }
+    const rank = b => (b.status === 'MISSING_ALERT' || b.status === 'TAMPERED') ? 0
+                    : b.status === 'CHECKOUT_REQUESTED' ? 1 : 2;
+    const sorted = [...d.bags].sort((a, b) =>
+      rank(a) - rank(b) || String(a.seatNo).localeCompare(String(b.seatNo)));
+
+    for (const b of sorted) {
+      const [label, tone] = LABELS[b.status] || [b.status, 'idle'];
+      const card = el('div', 'card' + (rank(b) === 0 ? ' alert' : ''));
+
+      const head = el('div', 'row');
+      head.append(el('strong', null, 'Seat ' + b.seatNo), el('span', 'badge ' + tone, label));
+
+      const seen = b.lastSeen == null ? 'never'
+        : ago(Math.max(0, Math.round((d.serverTime - b.lastSeen) / 1000)));
+      card.append(head, el('p', 'muted', 'Bag ' + b.tagId + ' · seen ' + seen + (b.tampered ? ' · loop broken' : '')));
+
+      const actions = el('div', 'actions');
+      if (b.status === 'CHECKOUT_REQUESTED') {
+        const approve = el('button', 'small', 'Approve checkout');
+        approve.onclick = () => act('/api/staff/checkout/approve', { tagId: b.tagId });
+        actions.append(approve);
+      }
+      if (b.status === 'TAMPERED') {
+        const reset = el('button', 'small', 'Reset tamper');
+        reset.onclick = () => act('/api/staff/tamper/reset', { tagId: b.tagId },
+          'Reset the tamper alert for ' + b.tagId + '? Only do this after inspecting the bag.');
+        actions.append(reset);
+      }
+      const release = el('button', 'secondary small', 'Release');
+      release.onclick = () => act('/api/staff/bag/release', { tagId: b.tagId },
+        'Release ' + b.tagId + '? It stops being monitored until a phone links it again.');
+      actions.append(release);
+
+      card.append(actions);
+      box.append(card);
+    }
+  }
+
+  function renderEvents(d) {
+    const body = $('events');
+    body.replaceChildren();
+    if (d.events.length === 0) {
+      const tr = document.createElement('tr');
+      const td = el('td', 'muted', 'No events yet.');
+      td.colSpan = 4;
+      tr.append(td);
+      body.append(tr);
+      return;
+    }
+    for (const e of d.events) {
+      const tr = document.createElement('tr');
+      tr.append(el('td', null, fmtTime(e.timestamp)), el('td', null, e.tagId || '—'),
+                el('td', null, e.type), el('td', 'muted', e.details || ''));
+      body.append(tr);
+    }
+  }
+
+  // ---------- actions ----------
+  async function act(path, body, confirmText) {
+    if (confirmText && !confirm(confirmText)) return;
+    const d = await api(path, 'POST', body);
+    if (d) render(d);
+  }
+
+  async function refresh() {
+    const d = await api('/api/staff/dashboard');
+    if (d) render(d);
+  }
+
+  async function doLogin() {
+    const d = await api('/api/staff/login', 'POST', { pin: $('pin').value });
+    if (d && d.ok) {
+      $('pin').value = '';
+      await refresh();
+    }
+  }
+
+  $('loginBtn').onclick = doLogin;
+  $('pin').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+
+  $('logoutBtn').onclick = async () => {
+    await api('/api/staff/logout', 'POST');
+    showLogin();
+  };
+
+  $('soundBtn').onclick = () => {
+    soundOn = !soundOn;
+    $('soundBtn').textContent = 'Sound: ' + (soundOn ? 'on' : 'off');
+  };
+
+  $('startBtn').onclick = () => act('/api/staff/journey/start', {
+    route: $('route').value,
+    expectedMinutes: Number($('mins').value) || null
+  });
+
+  $('endBtn').onclick = () => act('/api/staff/journey/end', undefined,
+    'End the journey? All bags are released and passengers\u2019 pages will close.');
+
+  document.querySelectorAll('[data-min]').forEach(btn => {
+    btn.onclick = () => act('/api/staff/reload/start', { minutes: Number(btn.dataset.min) });
+  });
+  $('reloadStop').onclick = () => act('/api/staff/reload/stop');
+
+  refresh();
+  setInterval(() => { if (loggedIn) refresh(); }, 2000);
+</script>
+</body>
+</html>
